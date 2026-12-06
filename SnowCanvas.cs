@@ -33,12 +33,16 @@ public sealed class SnowCanvas : FrameworkElement
     private static readonly System.Windows.Media.Brush GingerbreadBrush;
     private static readonly System.Windows.Media.Brush IcingBrush;
     private static readonly System.Windows.Media.Brush GoldStarBrush;
+    private static readonly System.Windows.Media.Brush GoldStarDarkBrush;
+    private static readonly System.Windows.Media.Brush GoldStarHighlightBrush;
     private static readonly System.Windows.Media.Brush GoldGlowBrush;
+    private static readonly System.Windows.Media.Brush PineGarlandBrush;
     private static readonly System.Windows.Media.Brush ReindeerBrush;
     private static readonly System.Windows.Media.Brush SleighBrush;
     private static readonly System.Windows.Media.Pen StickArmPen;
     private static readonly System.Windows.Media.Pen PlowRimPen;
     private static readonly System.Windows.Media.Pen WirePen;
+    private static readonly System.Windows.Media.Pen GarlandPen;
     private static readonly System.Windows.Media.Pen StarStringPen;
     private static readonly System.Windows.Media.Brush[] ScarfBrushes;
     private static readonly System.Windows.Media.Brush[] LightBrushes;
@@ -84,13 +88,24 @@ public sealed class SnowCanvas : FrameworkElement
         GingerbreadBrush = FreezeBrush(Color.FromRgb(180, 105, 50));
         IcingBrush = FreezeBrush(Color.FromRgb(250, 250, 255));
         GoldStarBrush = FreezeBrush(Color.FromRgb(250, 204, 21));
+        GoldStarDarkBrush = FreezeBrush(Color.FromRgb(202, 138, 4));
+        GoldStarHighlightBrush = FreezeBrush(Color.FromRgb(254, 249, 195));
         GoldGlowBrush = FreezeBrush(Color.FromArgb(110, 253, 224, 71));
+        PineGarlandBrush = FreezeBrush(Color.FromArgb(215, 22, 101, 52));
         ReindeerBrush = FreezeBrush(Color.FromRgb(135, 82, 46));
         SleighBrush = FreezeBrush(Color.FromRgb(185, 28, 28));
 
         var wirePen = new System.Windows.Media.Pen(FreezeBrush(Color.FromArgb(180, 30, 41, 59)), 1.3);
         wirePen.Freeze();
         WirePen = wirePen;
+
+        var garlandPen = new System.Windows.Media.Pen(PineGarlandBrush, 6.5)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round
+        };
+        garlandPen.Freeze();
+        GarlandPen = garlandPen;
 
         var starStringPen = new System.Windows.Media.Pen(FreezeBrush(Color.FromArgb(200, 253, 224, 71)), 1.4);
         starStringPen.Freeze();
@@ -173,15 +188,16 @@ public sealed class SnowCanvas : FrameworkElement
             0,
             _simulation.BottomPile.Length - 1);
 
-        // 2. Render snow drifts & Christmas lights on visible window top edges
-        if (_showLights)
-        {
-            DrawWindowChristmasLights(dc, _ledges, _simulation.LightTime);
-        }
-
+        // 2. Render snow drifts on visible window top edges
         foreach (var seg in _simulation.GetVisibleWindowDriftSegments(_ledges))
         {
             DrawPileSegment(dc, seg.StartX, seg.TopY, seg.Heights, seg.StartBucket, seg.EndBucket);
+        }
+
+        // 2a. Render Christmas tree garland & lights ONLY along top of desktop
+        if (_showLights && _simulation.Width > 120)
+        {
+            DrawDesktopChristmasGarland(dc, _simulation.Width, _simulation.LightTime);
         }
 
         // 2b. Render cozy glowing snowy cabin on the right side of the taskbar
@@ -229,6 +245,13 @@ public sealed class SnowCanvas : FrameworkElement
         for (int i = 0; i < presents.Count; i++)
         {
             DrawPresent(dc, presents[i]);
+        }
+
+        // 4b2. Render Clash-of-Clans-style spell blast rings
+        var rings = _simulation.BlastRings;
+        for (int i = 0; i < rings.Count; i++)
+        {
+            DrawBlastRing(dc, rings[i]);
         }
 
         // 4c. Render interactive hanging star on top side
@@ -518,30 +541,44 @@ public sealed class SnowCanvas : FrameworkElement
         dc.DrawEllipse(ScarfBrushes[2], null, new Point(g.X, y - 13), 1.4, 1.4);
     }
 
-    private static void DrawWindowChristmasLights(DrawingContext dc, IReadOnlyList<LocalLedge> ledges, double time)
+    private static void DrawDesktopChristmasGarland(DrawingContext dc, double width, double time)
     {
-        const double spacing = 22.0;
-        for (int i = 0; i < ledges.Count; i++)
+        const double swagWidth = 140.0;
+        const double bulbSpacing = 24.0;
+        int colorIdx = 0;
+
+        for (double sx = 0; sx < width; sx += swagWidth)
         {
-            var l = ledges[i];
-            if (l.Right - l.Left < 30.0) continue;
+            double ex = Math.Min(width, sx + swagWidth);
+            double span = ex - sx;
+            if (span < 20) break;
 
-            // Subtle draped wire along the top edge
-            dc.DrawLine(WirePen, new Point(l.Left, l.Top + 1.5), new Point(l.Right, l.Top + 1.5));
-
-            int idx = 0;
-            for (double x = l.Left + 10.0; x <= l.Right - 8.0; x += spacing)
+            // Curved pine-green garland swag
+            var swagGeo = new StreamGeometry();
+            using (var ctx = swagGeo.Open())
             {
-                double sag = Math.Sin((idx % 2 == 0 ? 0.5 : 0.9) * Math.PI) * 2.2;
-                double by = l.Top + 4.5 + sag;
-                int colorIdx = idx % LightBrushes.Length;
-                double twinkle = 0.55 + 0.45 * Math.Sin(time * 3.2 + idx * 1.1 + l.Top * 0.05);
+                ctx.BeginFigure(new Point(sx, 2.0), false, false);
+                ctx.QuadraticBezierTo(new Point(sx + span * 0.5, 20.0), new Point(ex, 2.0), true, true);
+            }
+            swagGeo.Freeze();
+            dc.DrawGeometry(null, GarlandPen, swagGeo);
+
+            // Twinkling Christmas bulbs along the garland curve
+            for (double lx = 12.0; lx < span - 8.0; lx += bulbSpacing)
+            {
+                double t = lx / span;
+                double px = sx + lx;
+                // Quadratic Bezier Y at parameter t: 2*(1-t)*t*18 + 2
+                double py = 2.0 + 2.0 * (1.0 - t) * t * 18.0 + 3.5;
+
+                int c = colorIdx % LightBrushes.Length;
+                double twinkle = 0.52 + 0.48 * Math.Sin(time * 3.4 + colorIdx * 1.15);
 
                 dc.PushOpacity(twinkle);
-                dc.DrawEllipse(LightGlowBrushes[colorIdx], null, new Point(x, by), 7.5, 7.5);
-                dc.DrawEllipse(LightBrushes[colorIdx], null, new Point(x, by), 3.1, 4.0);
+                dc.DrawEllipse(LightGlowBrushes[c], null, new Point(px, py), 9.0, 9.0);
+                dc.DrawEllipse(LightBrushes[c], null, new Point(px, py), 3.6, 4.6);
                 dc.Pop();
-                idx++;
+                colorIdx++;
             }
         }
     }
@@ -549,16 +586,18 @@ public sealed class SnowCanvas : FrameworkElement
     private static void DrawSantaSleigh(DrawingContext dc, SantaSleigh santa)
     {
         double x = santa.X;
-        double y = santa.Y + Math.Sin(santa.BobPhase) * 7.0;
+        double y = santa.Y + Math.Sin(santa.BobPhase) * 9.0;
 
-        // Reins connecting sleigh to reindeer
-        dc.DrawLine(StarStringPen, new Point(x + 28, y - 6), new Point(x + 120, y - 10));
+        dc.PushTransform(new ScaleTransform(1.85, 1.85, x, y));
 
-        // 2 Reindeer pulling the sleigh (front one is Rudolph!)
-        for (int r = 0; r < 2; r++)
+        // Reins connecting sleigh to lead reindeer
+        dc.DrawLine(StarStringPen, new Point(x + 28, y - 6), new Point(x + 195, y - 10));
+
+        // 4 Reindeer pulling the sleigh (front one is Rudolph!)
+        for (int r = 0; r < 4; r++)
         {
-            double rx = x + 68 + r * 48;
-            double ry = y - 6 + Math.Sin(santa.BobPhase + r * 0.9) * 4.0;
+            double rx = x + 62 + r * 42;
+            double ry = y - 6 + Math.Sin(santa.BobPhase + r * 0.85) * 4.5;
 
             // Body & neck/head
             dc.DrawRoundedRectangle(ReindeerBrush, null, new Rect(rx - 12, ry - 8, 22, 11), 5, 5);
@@ -568,15 +607,15 @@ public sealed class SnowCanvas : FrameworkElement
             dc.DrawLine(StickArmPen, new Point(rx + 9, ry - 21), new Point(rx + 5, ry - 29));
             dc.DrawLine(StickArmPen, new Point(rx + 12, ry - 21), new Point(rx + 15, ry - 29));
             // Legs (galloping)
-            double legSwing = Math.Sin(santa.BobPhase * 2.0 + r) * 4.0;
+            double legSwing = Math.Sin(santa.BobPhase * 2.2 + r) * 4.5;
             dc.DrawLine(StickArmPen, new Point(rx - 8, ry + 2), new Point(rx - 10 - legSwing, ry + 11));
             dc.DrawLine(StickArmPen, new Point(rx + 6, ry + 2), new Point(rx + 8 + legSwing, ry + 11));
 
             // Rudolph's glowing red nose on the lead reindeer!
-            if (r == 1)
+            if (r == 3)
             {
-                dc.DrawEllipse(LightGlowBrushes[0], null, new Point(rx + 18, ry - 17), 7, 7);
-                dc.DrawEllipse(LightBrushes[0], null, new Point(rx + 18, ry - 17), 2.8, 2.8);
+                dc.DrawEllipse(LightGlowBrushes[0], null, new Point(rx + 18, ry - 17), 8, 8);
+                dc.DrawEllipse(LightBrushes[0], null, new Point(rx + 18, ry - 17), 3.2, 3.2);
             }
         }
 
@@ -593,6 +632,21 @@ public sealed class SnowCanvas : FrameworkElement
         dc.DrawEllipse(IcingBrush, null, new Point(x - 4, y - 22), 6, 5.5); // Beard
         dc.DrawEllipse(SleighBrush, null, new Point(x - 4, y - 27), 6.5, 5); // Hat
         dc.DrawEllipse(IcingBrush, null, new Point(x - 10, y - 27), 2.5, 2.5); // Pom-pom
+
+        dc.Pop();
+    }
+
+    private static void DrawBlastRing(DrawingContext dc, BlastRing ring)
+    {
+        if (ring.Opacity <= 0.02) return;
+        var brush = LightBrushes[ring.ColorVariant % LightBrushes.Length];
+        var glowBrush = LightGlowBrushes[ring.ColorVariant % LightGlowBrushes.Length];
+        var ringPen = new System.Windows.Media.Pen(brush, 3.2);
+
+        dc.PushOpacity(ring.Opacity);
+        dc.DrawEllipse(glowBrush, ringPen, new Point(ring.X, ring.Y), ring.Radius, ring.Radius * 0.42);
+        dc.DrawEllipse(null, new System.Windows.Media.Pen(IcingBrush, 1.8), new Point(ring.X, ring.Y), ring.Radius * 0.72, ring.Radius * 0.30);
+        dc.Pop();
     }
 
     private static void DrawPresent(DrawingContext dc, GiftPresent p)
@@ -613,31 +667,51 @@ public sealed class SnowCanvas : FrameworkElement
         double sx = star.AnchorX + Math.Sin(star.Angle) * star.Length;
         double sy = Math.Cos(star.Angle) * star.Length;
 
-        // Hanging string from top edge
+        // Hanging string from top edge + tiny brass ring
         dc.DrawLine(StarStringPen, new Point(star.AnchorX, 0), new Point(sx, sy));
 
         double twinkle = 0.65 + 0.35 * Math.Sin(star.TwinklePhase);
-        double glowRadius = 22.0 + star.GlowBoost * 16.0;
-        dc.PushOpacity(Math.Clamp(twinkle * 0.55 + star.GlowBoost * 0.45, 0.25, 1.0));
+        double glowRadius = 26.0 + star.GlowBoost * 20.0;
+        dc.PushOpacity(Math.Clamp(twinkle * 0.45 + star.GlowBoost * 0.45, 0.25, 0.95));
         dc.DrawEllipse(GoldGlowBrush, null, new Point(sx, sy), glowRadius, glowRadius);
+        dc.DrawEllipse(GoldGlowBrush, null, new Point(sx, sy), glowRadius * 0.55, glowRadius * 0.55);
         dc.Pop();
 
-        // 5-pointed star geometry
-        double outerR = 14.0 + star.GlowBoost * 2.5;
-        double innerR = 6.2;
-        var starGeo = new StreamGeometry();
-        using (var ctx = starGeo.Open())
+        // Subtle 4-way starlight lens flare rays
+        double rayLen = 22.0 + star.GlowBoost * 14.0;
+        var rayPen = new System.Windows.Media.Pen(GoldStarHighlightBrush, 1.1);
+        dc.PushOpacity(0.35 + star.GlowBoost * 0.45);
+        dc.DrawLine(rayPen, new Point(sx - rayLen, sy), new Point(sx + rayLen, sy));
+        dc.DrawLine(rayPen, new Point(sx, sy - rayLen), new Point(sx, sy + rayLen));
+        dc.Pop();
+
+        // 3D faceted 5-pointed star (10 alternating bright-gold & warm-amber triangles meeting at center)
+        double outerR = 16.5 + star.GlowBoost * 3.0;
+        double innerR = 7.0;
+        var center = new Point(sx, sy);
+        var pts = new Point[10];
+        for (int i = 0; i < 10; i++)
         {
-            for (int i = 0; i < 10; i++)
-            {
-                double r = (i % 2 == 0) ? outerR : innerR;
-                double ang = star.Angle - Math.PI / 2.0 + i * (Math.PI / 5.0);
-                var pt = new Point(sx + Math.Cos(ang) * r, sy + Math.Sin(ang) * r);
-                if (i == 0) ctx.BeginFigure(pt, true, true);
-                else ctx.LineTo(pt, false, false);
-            }
+            double r = (i % 2 == 0) ? outerR : innerR;
+            double ang = star.Angle - Math.PI / 2.0 + i * (Math.PI / 5.0);
+            pts[i] = new Point(sx + Math.Cos(ang) * r, sy + Math.Sin(ang) * r);
         }
-        starGeo.Freeze();
-        dc.DrawGeometry(GoldStarBrush, null, starGeo);
+
+        for (int i = 0; i < 10; i++)
+        {
+            var facetGeo = new StreamGeometry();
+            using (var ctx = facetGeo.Open())
+            {
+                ctx.BeginFigure(center, true, true);
+                ctx.LineTo(pts[i], false, false);
+                ctx.LineTo(pts[(i + 1) % 10], false, false);
+            }
+            facetGeo.Freeze();
+            var facetBrush = (i % 2 == 0) ? GoldStarBrush : GoldStarDarkBrush;
+            dc.DrawGeometry(facetBrush, null, facetGeo);
+        }
+
+        // Specular center glint
+        dc.DrawEllipse(GoldStarHighlightBrush, null, new Point(sx - 1.5, sy - 1.5), 2.5, 2.5);
     }
 }

@@ -89,11 +89,21 @@ public sealed class GiftPresent
 public sealed class HangingStar
 {
     public double AnchorX;
-    public double Length = 68.0;
+    public double Length = 78.0;
     public double Angle;
     public double AngularVel;
     public double GlowBoost;
     public double TwinklePhase;
+}
+
+public sealed class BlastRing
+{
+    public double X;
+    public double Y;
+    public double Radius;
+    public double MaxRadius;
+    public double Opacity;
+    public int ColorVariant;
 }
 
 public sealed class Icicle
@@ -147,6 +157,7 @@ public sealed class SnowSimulation
     private readonly List<GingerbreadMan> _gingerbreadMen = new(8);
     private readonly List<SnowplowTruck> _plows = new(8);
     private readonly List<GiftPresent> _presents = new(16);
+    private readonly List<BlastRing> _blastRings = new(16);
     private readonly SantaSleigh _santa = new();
     private readonly HangingStar _star = new();
     private readonly Dictionary<IntPtr, WindowDrift> _windowDrifts = new();
@@ -173,6 +184,7 @@ public sealed class SnowSimulation
     public IReadOnlyList<GingerbreadMan> GingerbreadMen => _gingerbreadMen;
     public IReadOnlyList<SnowplowTruck> Plows => _plows;
     public IReadOnlyList<GiftPresent> Presents => _presents;
+    public IReadOnlyList<BlastRing> BlastRings => _blastRings;
     public SantaSleigh Santa => _santa;
     public HangingStar Star => _star;
     public double LightTime => _lightTime;
@@ -250,11 +262,11 @@ public sealed class SnowSimulation
     {
         if (_width <= 120) return;
         _santa.Active = true;
-        _santa.X = -260.0;
-        _santa.Y = Math.Clamp(_height * 0.16, 70.0, 170.0);
-        _santa.Speed = Math.Max(190.0, _width * 0.16);
+        _santa.X = -460.0;
+        _santa.Y = Math.Clamp(_height * 0.18, 95.0, 195.0);
+        _santa.Speed = Math.Max(230.0, _width * 0.20);
         _santa.BobPhase = 0;
-        _santa.DropCooldown = 0.65;
+        _santa.DropCooldown = 0.55;
         SoundService.PlayJingleBells(playSound);
     }
 
@@ -802,23 +814,50 @@ public sealed class SnowSimulation
             _santa.BobPhase += dt * 4.5;
             _santa.DropCooldown -= dt;
 
+            // Golden magic trail behind the sleigh
+            if (_rng.NextDouble() < 0.65 && _flakes.Count < 950)
+            {
+                _flakes.Add(new Snowflake
+                {
+                    X = _santa.X - 38.0 + (_rng.NextDouble() - 0.5) * 20.0,
+                    Y = _santa.Y + Math.Sin(_santa.BobPhase) * 9.0 + (_rng.NextDouble() - 0.5) * 14.0,
+                    Vx = -30.0 + (_rng.NextDouble() - 0.5) * 30.0,
+                    Vy = 15.0 + _rng.NextDouble() * 35.0,
+                    Radius = 2.0 + _rng.NextDouble() * 2.2,
+                    Opacity = 0.9,
+                    SwayPhase = 0,
+                    SwaySpeed = 2.5,
+                    IsFlung = true
+                });
+            }
+
             if (_santa.DropCooldown <= 0 && _santa.X > 40 && _santa.X < _width - 40)
             {
-                _santa.DropCooldown = 0.65 + _rng.NextDouble() * 0.85;
+                _santa.DropCooldown = 0.55 + _rng.NextDouble() * 0.70;
                 _presents.Add(new GiftPresent
                 {
                     X = _santa.X,
-                    Y = _santa.Y + 12.0,
-                    Vx = _santa.Speed * 0.18 + (_rng.NextDouble() - 0.5) * 40.0,
-                    Vy = 20.0,
+                    Y = _santa.Y + 16.0,
+                    Vx = _santa.Speed * 0.18 + (_rng.NextDouble() - 0.5) * 45.0,
+                    Vy = 25.0,
                     Angle = (_rng.NextDouble() - 0.5) * 0.4,
                     Spin = (_rng.NextDouble() - 0.5) * 3.5,
                     ColorVariant = _rng.Next(3)
                 });
             }
 
-            if (_santa.X > _width + 220.0)
+            if (_santa.X > _width + 420.0)
                 _santa.Active = false;
+        }
+
+        // Update Clash-of-Clans-style spell shockwave rings
+        for (int i = _blastRings.Count - 1; i >= 0; i--)
+        {
+            var r = _blastRings[i];
+            r.Radius += 280.0 * dt;
+            r.Opacity = Math.Max(0, 1.0 - r.Radius / r.MaxRadius);
+            if (r.Radius >= r.MaxRadius)
+                _blastRings.RemoveAt(i);
         }
 
         for (int i = _presents.Count - 1; i >= 0; i--)
@@ -842,23 +881,33 @@ public sealed class SnowSimulation
                         _bottomPile[b] = Math.Min(settings.MaxPileHeight, _bottomPile[b] + 3.5);
                 }
 
-                for (int k = 0; k < 28 && _flakes.Count < 950; k++)
+                for (int k = 0; k < 38 && _flakes.Count < 950; k++)
                 {
-                    double ang = -Math.PI * (0.1 + _rng.NextDouble() * 0.8);
-                    double spd = 120.0 + _rng.NextDouble() * 220.0;
+                    double ang = -Math.PI * (0.08 + _rng.NextDouble() * 0.84);
+                    double spd = 140.0 + _rng.NextDouble() * 260.0;
                     _flakes.Add(new Snowflake
                     {
-                        X = p.X + (_rng.NextDouble() - 0.5) * 14.0,
+                        X = p.X + (_rng.NextDouble() - 0.5) * 18.0,
                         Y = _pileBaselineY - 8.0,
                         Vx = Math.Cos(ang) * spd,
                         Vy = Math.Sin(ang) * spd,
-                        Radius = 2.0 + _rng.NextDouble() * 3.0,
+                        Radius = 2.2 + _rng.NextDouble() * 3.4,
                         Opacity = 0.98,
                         SwayPhase = _rng.NextDouble() * 6.28,
                         SwaySpeed = 2.5,
                         IsFlung = true
                     });
                 }
+
+                _blastRings.Add(new BlastRing
+                {
+                    X = p.X,
+                    Y = _pileBaselineY - 6.0,
+                    Radius = 8.0,
+                    MaxRadius = 115.0,
+                    Opacity = 1.0,
+                    ColorVariant = p.ColorVariant
+                });
 
                 SoundService.PlayPresentBlast(settings.EnableSounds);
                 _presents.RemoveAt(i);
