@@ -17,7 +17,13 @@ public sealed class SnowCanvas : FrameworkElement
     private static readonly System.Windows.Media.Brush CoalBrush;
     private static readonly System.Windows.Media.Brush CarrotBrush;
     private static readonly System.Windows.Media.Brush HatBrush;
+    private static readonly System.Windows.Media.Brush BlushBrush;
+    private static readonly System.Windows.Media.Brush PlowBodyBrush;
+    private static readonly System.Windows.Media.Brush PlowCabWindowBrush;
+    private static readonly System.Windows.Media.Brush PlowBladeBrush;
+    private static readonly System.Windows.Media.Brush BeaconGlowBrush;
     private static readonly System.Windows.Media.Pen StickArmPen;
+    private static readonly System.Windows.Media.Pen PlowRimPen;
     private static readonly System.Windows.Media.Brush[] ScarfBrushes;
     private static readonly System.Windows.Media.Brush[] FlakeBrushes;
 
@@ -46,6 +52,16 @@ public sealed class SnowCanvas : FrameworkElement
         var hat = new SolidColorBrush(Color.FromRgb(28, 32, 42));
         hat.Freeze();
         HatBrush = hat;
+
+        BlushBrush = FreezeBrush(Color.FromArgb(145, 251, 113, 133));
+        PlowBodyBrush = FreezeBrush(Color.FromRgb(245, 158, 11));
+        PlowCabWindowBrush = FreezeBrush(Color.FromRgb(147, 197, 253));
+        PlowBladeBrush = FreezeBrush(Color.FromRgb(148, 163, 184));
+        BeaconGlowBrush = FreezeBrush(Color.FromArgb(170, 251, 191, 36));
+
+        var rimPen = new System.Windows.Media.Pen(FreezeBrush(Color.FromRgb(226, 232, 240)), 1.6);
+        rimPen.Freeze();
+        PlowRimPen = rimPen;
 
         var stickPen = new System.Windows.Media.Pen(new SolidColorBrush(Color.FromRgb(120, 72, 40)), 2.2)
         {
@@ -113,7 +129,13 @@ public sealed class SnowCanvas : FrameworkElement
             DrawSnowman(dc, snowmen[i]);
         }
 
-        // 4. Render falling & flung snowflakes
+        // 4. Render snowplow truck if clearing
+        if (_simulation.Plow.Active)
+        {
+            DrawSnowplow(dc, _simulation.Plow);
+        }
+
+        // 5. Render falling & flung snowflakes
         var flakes = _simulation.Flakes;
         for (int i = 0; i < flakes.Count; i++)
         {
@@ -172,8 +194,8 @@ public sealed class SnowCanvas : FrameworkElement
         double sc = s.Scale;
         double waddleHop = s.HopPhase > 0 ? Math.Abs(Math.Sin(s.HopPhase)) * 3.0 * sc : 0;
         double baseY = s.Y - waddleHop;
-        double angleDeg = s.TiltAngle * (180.0 / Math.PI);
-        dc.PushTransform(new RotateTransform(angleDeg, s.X, baseY));
+        double angleDeg = (s.TiltAngle + s.FlipAngle) * (180.0 / Math.PI);
+        dc.PushTransform(new RotateTransform(angleDeg, s.X, baseY - 26.0 * sc * (s.FlipAngle > 0 ? 1 : 0)));
 
         double rBot = 17.0 * sc;
         double rMid = 12.5 * sc;
@@ -225,6 +247,15 @@ public sealed class SnowCanvas : FrameworkElement
             dc.DrawEllipse(CoalBrush, null, new Point(s.X + 3.2 * sc + lx, yHead - 2.2 * sc + ly), 1.3 * sc, 1.3 * sc);
         }
 
+        // Rosy cheeks when hovered
+        if (s.Blush > 0.05)
+        {
+            dc.PushOpacity(s.Blush);
+            dc.DrawEllipse(BlushBrush, null, new Point(s.X - 5.2 * sc, yHead + 1.8 * sc), 2.1 * sc, 1.4 * sc);
+            dc.DrawEllipse(BlushBrush, null, new Point(s.X + 5.2 * sc, yHead + 1.8 * sc), 2.1 * sc, 1.4 * sc);
+            dc.Pop();
+        }
+
         // Carrot nose
         var noseGeo = new StreamGeometry();
         using (var ctx = noseGeo.Open())
@@ -236,8 +267,9 @@ public sealed class SnowCanvas : FrameworkElement
         noseGeo.Freeze();
         dc.DrawGeometry(CarrotBrush, null, noseGeo);
 
-        // Top hat
-        double hatBaseY = yHead - rHead * 0.82;
+        // Top hat (tips upward & tilts slightly when hovered!)
+        double hatBaseY = yHead - rHead * 0.82 - s.HatTip * 6.5 * sc;
+        dc.PushTransform(new RotateTransform(-s.HatTip * 16.0, s.X, hatBaseY));
         dc.DrawRoundedRectangle(HatBrush, null, new Rect(s.X - 10.5 * sc, hatBaseY - 2.5 * sc, 21 * sc, 3.2 * sc), 1.2 * sc, 1.2 * sc);
         dc.DrawRoundedRectangle(HatBrush, null, new Rect(s.X - 6.8 * sc, hatBaseY - 13 * sc, 13.6 * sc, 11 * sc), 1.5 * sc, 1.5 * sc);
         dc.DrawRectangle(scarfBrush, null, new Rect(s.X - 6.8 * sc, hatBaseY - 4.5 * sc, 13.6 * sc, 2.2 * sc));
@@ -248,7 +280,50 @@ public sealed class SnowCanvas : FrameworkElement
             double snowH = Math.Min(3.8, s.HatSnow) * sc;
             dc.DrawRoundedRectangle(SnowPileBrush, null, new Rect(s.X - 6.5 * sc, hatBaseY - 13 * sc - snowH * 0.6, 13.0 * sc, snowH), snowH * 0.5, snowH * 0.5);
         }
+        dc.Pop();
 
         dc.Pop();
+    }
+
+    private static void DrawSnowplow(DrawingContext dc, SnowplowTruck p)
+    {
+        double x = p.X;
+        double y = p.Y;
+
+        // Truck chassis / rear bed
+        dc.DrawRoundedRectangle(PlowBodyBrush, null, new Rect(x - 36, y - 28, 42, 18), 3, 3);
+        // Truck cab
+        dc.DrawRoundedRectangle(PlowBodyBrush, null, new Rect(x + 2, y - 36, 30, 26), 4, 4);
+        // Cab windshield
+        dc.DrawRoundedRectangle(PlowCabWindowBrush, null, new Rect(x + 12, y - 32, 16, 12), 2, 2);
+
+        // Blinking amber roof beacon
+        bool beaconOn = Math.Sin(p.BeaconPhase) > 0;
+        if (beaconOn)
+            dc.DrawEllipse(BeaconGlowBrush, null, new Point(x + 14, y - 40), 9, 9);
+        dc.DrawRoundedRectangle(beaconOn ? PlowBodyBrush : HatBrush, null, new Rect(x + 10, y - 41, 8, 5), 2, 2);
+
+        // Plow arm + angled front snowplow blade
+        dc.DrawLine(StickArmPen, new Point(x + 30, y - 16), new Point(x + 44, y - 10));
+        var bladeGeo = new StreamGeometry();
+        using (var ctx = bladeGeo.Open())
+        {
+            ctx.BeginFigure(new Point(x + 40, y - 26), true, true);
+            ctx.LineTo(new Point(x + 56, y - 2), false, false);
+            ctx.LineTo(new Point(x + 48, y), false, false);
+            ctx.LineTo(new Point(x + 35, y - 22), false, false);
+        }
+        bladeGeo.Freeze();
+        dc.DrawGeometry(PlowBladeBrush, null, bladeGeo);
+
+        // Wheels
+        double[] wheelXs = [x - 20, x + 16];
+        for (int i = 0; i < wheelXs.Length; i++)
+        {
+            double wx = wheelXs[i];
+            double wy = y - 8;
+            dc.DrawEllipse(HatBrush, null, new Point(wx, wy), 8.5, 8.5);
+            dc.DrawEllipse(PlowBladeBrush, PlowRimPen, new Point(wx, wy), 4.0, 4.0);
+        }
     }
 }

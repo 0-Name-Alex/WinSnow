@@ -46,6 +46,20 @@ public sealed class Snowman
     public double LookX; // -1 .. 1 toward cursor
     public double LookY; // -1 .. 1 toward cursor
     public double HatSnow; // 0 .. 4
+    public double HatTip;  // 0 .. 1 (tips hat when hovered)
+    public double Blush;   // 0 .. 1 (rosy cheeks when hovered)
+    public double FlipAngle; // 0 .. 2*PI joyful flip
+    public double FlipVel;
+}
+
+public sealed class SnowplowTruck
+{
+    public double X;
+    public double Y;
+    public double Speed;
+    public double WheelPhase;
+    public double BeaconPhase;
+    public bool Active;
 }
 
 internal sealed class WindowDrift
@@ -63,6 +77,7 @@ public sealed class SnowSimulation
     private readonly Random _rng = new();
     private readonly List<Snowflake> _flakes = new(450);
     private readonly List<Snowman> _snowmen = new(16);
+    private readonly SnowplowTruck _plow = new();
     private readonly Dictionary<IntPtr, WindowDrift> _windowDrifts = new();
     private readonly HashSet<IntPtr> _activeHandles = new();
     private readonly Dictionary<IntPtr, (double Left, double Right, double Top)> _boundsByHandle = new();
@@ -78,6 +93,7 @@ public sealed class SnowSimulation
 
     public IReadOnlyList<Snowflake> Flakes => _flakes;
     public IReadOnlyList<Snowman> Snowmen => _snowmen;
+    public SnowplowTruck Plow => _plow;
     public double[] BottomPile => _bottomPile;
     public double PileBaselineY => _pileBaselineY;
     public double Width => _width;
@@ -103,8 +119,24 @@ public sealed class SnowSimulation
 
     public void ClearPiles()
     {
-        Array.Clear(_bottomPile);
+        // Shed window drifts as falling snow, and dispatch the snowplow truck along the bottom pile!
+        foreach (var drift in _windowDrifts.Values)
+            ReleaseDriftAsSnow(drift);
         _windowDrifts.Clear();
+
+        if (_width > 0)
+        {
+            _plow.Active = true;
+            _plow.X = -110.0;
+            _plow.Y = _pileBaselineY;
+            _plow.Speed = Math.Max(260.0, _width * 0.24);
+            _plow.WheelPhase = 0;
+            _plow.BeaconPhase = 0;
+        }
+        else
+        {
+            Array.Clear(_bottomPile);
+        }
     }
 
     public void ClearSnowmen()
@@ -297,7 +329,65 @@ public sealed class SnowSimulation
         foreach (var drift in _windowDrifts.Values)
             SmoothPile(drift.Heights, dt);
 
-        // Update snowmen (waddling, blinking, eye-tracking, waving, hopping, snowball throws)
+        // Update snowplow truck if active
+        if (_plow.Active)
+        {
+            _plow.X += _plow.Speed * dt;
+            _plow.Y = _pileBaselineY;
+            _plow.WheelPhase += dt * 16.0;
+            _plow.BeaconPhase += dt * 10.0;
+
+            double bladeX = _plow.X + 54.0;
+            int minB = Math.Clamp((int)((bladeX - 18.0) / BucketWidth), 0, _bottomPile.Length - 1);
+            int maxB = Math.Clamp((int)((bladeX + 10.0) / BucketWidth), 0, _bottomPile.Length - 1);
+            double clearedVol = 0;
+
+            for (int b = minB; b <= maxB; b++)
+            {
+                if (_bottomPile[b] > 0.2)
+                {
+                    clearedVol += _bottomPile[b];
+                    _bottomPile[b] = 0;
+                }
+            }
+
+            if (clearedVol > 0.5)
+            {
+                int sprayCount = Math.Min(8, (int)Math.Ceiling(clearedVol * 0.25));
+                for (int k = 0; k < sprayCount && _flakes.Count < 850; k++)
+                {
+                    _flakes.Add(new Snowflake
+                    {
+                        X = bladeX + (_rng.NextDouble() - 0.3) * 14.0,
+                        Y = _pileBaselineY - 6.0 - _rng.NextDouble() * 14.0,
+                        Vx = _plow.Speed * (0.45 + _rng.NextDouble() * 0.45),
+                        Vy = -110.0 - _rng.NextDouble() * 150.0,
+                        Radius = 1.8 + _rng.NextDouble() * 2.4,
+                        Opacity = 0.92,
+                        SwayPhase = _rng.NextDouble() * 6.28,
+                        SwaySpeed = 2.0,
+                        IsFlung = true
+                    });
+                }
+            }
+
+            // Make snowmen hop safely out of the plow's path
+            for (int i = 0; i < _snowmen.Count; i++)
+            {
+                var sm = _snowmen[i];
+                if (Math.Abs(sm.X - bladeX) < 38.0 && sm.Y >= _pileBaselineY - 2.0)
+                {
+                    sm.Vy = -240.0;
+                    sm.Y -= 3.0;
+                    sm.WaveTimer = 1.2;
+                }
+            }
+
+            if (_plow.X > _width + 130.0)
+                _plow.Active = false;
+        }
+
+        // Update snowmen (waddling, blinking, eye-tracking, waving, hat-tip, blushing, flips, snowball fights)
         for (int i = 0; i < _snowmen.Count; i++)
         {
             var s = _snowmen[i];
@@ -324,12 +414,23 @@ public sealed class SnowSimulation
                 s.BlinkTimer = 2.2 + _rng.NextDouble() * 4.0;
             }
 
-            // Waving countdown
+            // Waving & cooldowns
             if (s.WaveTimer > 0)
                 s.WaveTimer = Math.Max(0, s.WaveTimer - dt);
 
             if (s.ThrowCooldown > 0)
                 s.ThrowCooldown = Math.Max(0, s.ThrowCooldown - dt);
+
+            // Joyful flip animation
+            if (s.FlipVel > 0 || s.FlipAngle > 0)
+            {
+                s.FlipAngle += s.FlipVel * dt;
+                if (s.FlipAngle >= Math.PI * 2.0)
+                {
+                    s.FlipAngle = 0;
+                    s.FlipVel = 0;
+                }
+            }
 
             // Autonomous wandering along the taskbar
             s.WanderTimer -= dt;
@@ -349,7 +450,6 @@ public sealed class SnowSimulation
                 double step = Math.Sign(dxTarget) * Math.Min(Math.Abs(dxTarget), walkSpeed * dt);
                 s.X += step;
                 s.HopPhase += dt * 11.0;
-                // Cute waddle tilt while walking
                 s.TiltVelocity += (Math.Sin(s.HopPhase) * 0.14 - s.TiltAngle) * 24.0 * dt;
             }
             else
@@ -357,7 +457,37 @@ public sealed class SnowSimulation
                 s.HopPhase = 0;
             }
 
-            // Eye tracking & cursor interaction
+            // Snowman-to-snowman greetings & playful snowball fights
+            for (int j = i + 1; j < _snowmen.Count; j++)
+            {
+                var other = _snowmen[j];
+                double sdx = other.X - s.X;
+                if (Math.Abs(sdx) < 110.0)
+                {
+                    if (s.ThrowCooldown <= 0 && _rng.NextDouble() < 0.04 && _flakes.Count < 850)
+                    {
+                        s.ThrowCooldown = 3.0 + _rng.NextDouble() * 2.5;
+                        s.WaveTimer = 1.2;
+                        other.WaveTimer = 1.2;
+                        double dir = Math.Sign(sdx == 0 ? 1 : sdx);
+                        _flakes.Add(new Snowflake
+                        {
+                            X = s.X + dir * 12.0 * s.Scale,
+                            Y = s.Y - 36.0 * s.Scale,
+                            Vx = dir * (110.0 + _rng.NextDouble() * 55.0),
+                            Vy = -140.0 - _rng.NextDouble() * 50.0,
+                            Radius = 3.0 * s.Scale,
+                            Opacity = 0.96,
+                            SwayPhase = 0,
+                            SwaySpeed = 1.5,
+                            IsFlung = true
+                        });
+                    }
+                }
+            }
+
+            // Eye tracking, hat-tip, blushing & cursor interaction
+            bool hoveringHead = false;
             if (cursorOnThisMonitor)
             {
                 double cdx = cursorX - s.X;
@@ -370,16 +500,29 @@ public sealed class SnowSimulation
                     s.LookY = Math.Clamp(cdy / 180.0, -1.0, 1.0);
                 }
 
-                // Close interaction: wave, hop, wiggle, and toss a playful snowball!
-                if (dist < 62.0 * s.Scale)
+                // Hovering near head -> tip hat & blush!
+                if (dist < 28.0 * s.Scale)
+                {
+                    hoveringHead = true;
+                    s.WaveTimer = Math.Max(s.WaveTimer, 0.8);
+                }
+
+                // Close interaction: wave, hop, flip on fast swipe, and toss a playful snowball!
+                if (dist < 64.0 * s.Scale)
                 {
                     s.WaveTimer = Math.Max(s.WaveTimer, 0.9);
                     s.TiltVelocity += Math.Clamp(cursorVx * 0.01, -18.0, 18.0) * dt;
 
                     double cursorSpeed = Math.Sqrt(cursorVx * cursorVx + cursorVy * cursorVy);
-                    if (cursorSpeed > 180.0 && s.Y >= _pileBaselineY - 1.0)
+                    if (cursorSpeed > 420.0 && s.Y >= _pileBaselineY - 1.0 && s.FlipVel == 0)
                     {
-                        // Hop when brushed quickly or shoveled underneath
+                        // Joyful 360° flip jump on fast cursor swipe!
+                        s.Vy = -220.0;
+                        s.Y -= 3.0;
+                        s.FlipVel = 11.0;
+                    }
+                    else if (cursorSpeed > 180.0 && s.Y >= _pileBaselineY - 1.0)
+                    {
                         s.Vy = -140.0 - _rng.NextDouble() * 55.0;
                         s.Y -= 2.0;
                     }
@@ -408,6 +551,11 @@ public sealed class SnowSimulation
                 s.LookX *= 0.92;
                 s.LookY *= 0.92;
             }
+
+            // Smooth hat-tip & blushing transitions
+            double targetTip = hoveringHead ? 1.0 : 0.0;
+            s.HatTip += (targetTip - s.HatTip) * Math.Min(1.0, dt * 10.0);
+            s.Blush += (targetTip - s.Blush) * Math.Min(1.0, dt * 8.0);
 
             // Gentle snow dusting on hat
             if (settings.Enabled && s.HatSnow < 3.8)
