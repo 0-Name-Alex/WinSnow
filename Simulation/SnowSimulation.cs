@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using WinSnow.Models;
 using WinSnow.Platform;
+using WinSnow.Services;
 
 namespace WinSnow.Simulation;
 
@@ -56,10 +57,43 @@ public sealed class SnowplowTruck
 {
     public double X;
     public double Y;
+    public double EndX;
     public double Speed;
     public double WheelPhase;
     public double BeaconPhase;
+    public IntPtr TargetWindowHandle; // IntPtr.Zero = bottom taskbar pile
     public bool Active;
+}
+
+public sealed class SantaSleigh
+{
+    public bool Active;
+    public double X;
+    public double Y;
+    public double Speed;
+    public double BobPhase;
+    public double DropCooldown;
+}
+
+public sealed class GiftPresent
+{
+    public double X;
+    public double Y;
+    public double Vx;
+    public double Vy;
+    public double Angle;
+    public double Spin;
+    public int ColorVariant; // 0 = red, 1 = green, 2 = blue
+}
+
+public sealed class HangingStar
+{
+    public double AnchorX;
+    public double Length = 68.0;
+    public double Angle;
+    public double AngularVel;
+    public double GlowBoost;
+    public double TwinklePhase;
 }
 
 public sealed class Icicle
@@ -111,7 +145,10 @@ public sealed class SnowSimulation
     private readonly List<Icicle> _icicles = new(64);
     private readonly List<Snowball> _snowballs = new(24);
     private readonly List<GingerbreadMan> _gingerbreadMen = new(8);
-    private readonly SnowplowTruck _plow = new();
+    private readonly List<SnowplowTruck> _plows = new(8);
+    private readonly List<GiftPresent> _presents = new(16);
+    private readonly SantaSleigh _santa = new();
+    private readonly HangingStar _star = new();
     private readonly Dictionary<IntPtr, WindowDrift> _windowDrifts = new();
     private readonly HashSet<IntPtr> _activeHandles = new();
     private readonly Dictionary<IntPtr, (double Left, double Right, double Top)> _boundsByHandle = new();
@@ -124,6 +161,8 @@ public sealed class SnowSimulation
     private double _spawnAccumulator;
     private double _idleSeconds;
     private double _icicleSpawnTimer;
+    private double _santaTimer = 42.0;
+    private double _lightTime;
     private double _lastCursorX = double.NaN;
     private double _lastCursorY = double.NaN;
 
@@ -132,7 +171,11 @@ public sealed class SnowSimulation
     public IReadOnlyList<Icicle> Icicles => _icicles;
     public IReadOnlyList<Snowball> Snowballs => _snowballs;
     public IReadOnlyList<GingerbreadMan> GingerbreadMen => _gingerbreadMen;
-    public SnowplowTruck Plow => _plow;
+    public IReadOnlyList<SnowplowTruck> Plows => _plows;
+    public IReadOnlyList<GiftPresent> Presents => _presents;
+    public SantaSleigh Santa => _santa;
+    public HangingStar Star => _star;
+    public double LightTime => _lightTime;
     public double[] BottomPile => _bottomPile;
     public double PileBaselineY => _pileBaselineY;
     public double Width => _width;
@@ -154,28 +197,75 @@ public sealed class SnowSimulation
         _width = width;
         _height = height;
         _pileBaselineY = Math.Clamp(pileBaselineY, 40, height);
+        _star.AnchorX = Math.Max(80.0, _width - 82.0);
     }
 
     public void ClearPiles()
     {
-        // Shed window drifts as falling snow, and dispatch the snowplow truck along the bottom pile!
-        foreach (var drift in _windowDrifts.Values)
-            ReleaseDriftAsSnow(drift);
-        _windowDrifts.Clear();
+        _plows.Clear();
 
         if (_width > 0)
         {
-            _plow.Active = true;
-            _plow.X = -110.0;
-            _plow.Y = _pileBaselineY;
-            _plow.Speed = Math.Max(260.0, _width * 0.24);
-            _plow.WheelPhase = 0;
-            _plow.BeaconPhase = 0;
+            // Taskbar plow
+            _plows.Add(new SnowplowTruck
+            {
+                Active = true,
+                X = -110.0,
+                Y = _pileBaselineY,
+                EndX = _width + 130.0,
+                Speed = Math.Max(260.0, _width * 0.24),
+                TargetWindowHandle = IntPtr.Zero
+            });
+
+            // Also dispatch a snowplow across the top of each visible window that has snow!
+            foreach (var (handle, drift) in _windowDrifts)
+            {
+                bool hasSnow = false;
+                for (int i = 0; i < drift.Heights.Length; i++)
+                {
+                    if (drift.Heights[i] > 0.4) { hasSnow = true; break; }
+                }
+                if (!hasSnow) continue;
+
+                double wWidth = drift.Heights.Length * BucketWidth;
+                _plows.Add(new SnowplowTruck
+                {
+                    Active = true,
+                    X = drift.LastLeft - 55.0,
+                    Y = drift.LastTop,
+                    EndX = drift.LastLeft + wWidth + 60.0,
+                    Speed = Math.Max(200.0, wWidth * 0.45),
+                    TargetWindowHandle = handle
+                });
+            }
         }
         else
         {
             Array.Clear(_bottomPile);
+            _windowDrifts.Clear();
         }
+    }
+
+    public void SummonSanta(bool playSound)
+    {
+        if (_width <= 120) return;
+        _santa.Active = true;
+        _santa.X = -260.0;
+        _santa.Y = Math.Clamp(_height * 0.16, 70.0, 170.0);
+        _santa.Speed = Math.Max(190.0, _width * 0.16);
+        _santa.BobPhase = 0;
+        _santa.DropCooldown = 0.65;
+        SoundService.PlayJingleBells(playSound);
+    }
+
+    public bool TryStackSnowballs()
+    {
+        if (_snowballs.Count < 3) return false;
+        double avgX = (_snowballs[0].X + _snowballs[1].X + _snowballs[2].X) / 3.0;
+        double avgR = (_snowballs[0].Radius + _snowballs[1].Radius + _snowballs[2].Radius) / 3.0;
+        _snowballs.RemoveRange(0, 3);
+        SpawnSnowman(avgX, Math.Clamp(avgR / 10.0, 0.95, 1.55));
+        return true;
     }
 
     public void ClearSnowmen()
@@ -263,6 +353,7 @@ public sealed class SnowSimulation
             return;
 
         dt = Math.Min(dt, 0.05);
+        _lightTime += dt;
 
         // Cursor velocity & idle tracking
         double cursorVx = 0;
@@ -402,63 +493,8 @@ public sealed class SnowSimulation
         foreach (var drift in _windowDrifts.Values)
             SmoothPile(drift.Heights, dt);
 
-        // Update snowplow truck if active
-        if (_plow.Active)
-        {
-            _plow.X += _plow.Speed * dt;
-            _plow.Y = _pileBaselineY;
-            _plow.WheelPhase += dt * 16.0;
-            _plow.BeaconPhase += dt * 10.0;
-
-            double bladeX = _plow.X + 54.0;
-            int minB = Math.Clamp((int)((bladeX - 18.0) / BucketWidth), 0, _bottomPile.Length - 1);
-            int maxB = Math.Clamp((int)((bladeX + 10.0) / BucketWidth), 0, _bottomPile.Length - 1);
-            double clearedVol = 0;
-
-            for (int b = minB; b <= maxB; b++)
-            {
-                if (_bottomPile[b] > 0.2)
-                {
-                    clearedVol += _bottomPile[b];
-                    _bottomPile[b] = 0;
-                }
-            }
-
-            if (clearedVol > 0.5)
-            {
-                int sprayCount = Math.Min(8, (int)Math.Ceiling(clearedVol * 0.25));
-                for (int k = 0; k < sprayCount && _flakes.Count < 850; k++)
-                {
-                    _flakes.Add(new Snowflake
-                    {
-                        X = bladeX + (_rng.NextDouble() - 0.3) * 14.0,
-                        Y = _pileBaselineY - 6.0 - _rng.NextDouble() * 14.0,
-                        Vx = _plow.Speed * (0.45 + _rng.NextDouble() * 0.45),
-                        Vy = -110.0 - _rng.NextDouble() * 150.0,
-                        Radius = 1.8 + _rng.NextDouble() * 2.4,
-                        Opacity = 0.92,
-                        SwayPhase = _rng.NextDouble() * 6.28,
-                        SwaySpeed = 2.0,
-                        IsFlung = true
-                    });
-                }
-            }
-
-            // Make snowmen hop safely out of the plow's path
-            for (int i = 0; i < _snowmen.Count; i++)
-            {
-                var sm = _snowmen[i];
-                if (Math.Abs(sm.X - bladeX) < 38.0 && sm.Y >= _pileBaselineY - 2.0)
-                {
-                    sm.Vy = -240.0;
-                    sm.Y -= 3.0;
-                    sm.WaveTimer = 1.2;
-                }
-            }
-
-            if (_plow.X > _width + 130.0)
-                _plow.Active = false;
-        }
+        // Update all active snowplow trucks (taskbar + window top edges)
+        UpdatePlows(dt);
 
         // Update snowmen (waddling, blinking, eye-tracking, waving, hat-tip, blushing, flips, snowball fights)
         for (int i = 0; i < _snowmen.Count; i++)
@@ -649,6 +685,240 @@ public sealed class SnowSimulation
 
         // Update gingerbread men
         UpdateGingerbreadMen(dt, cursorX, cursorY, cursorOnThisMonitor);
+
+        // Update Santa sleigh & dropping presents (with snow blast!)
+        UpdateSantaAndPresents(dt, settings);
+
+        // Update interactive hanging star
+        UpdateHangingStar(dt, settings, cursorX, cursorY, cursorOnThisMonitor, cursorVx, cursorVy);
+    }
+
+    private void UpdatePlows(double dt)
+    {
+        for (int pIdx = _plows.Count - 1; pIdx >= 0; pIdx--)
+        {
+            var plow = _plows[pIdx];
+            if (!plow.Active)
+            {
+                _plows.RemoveAt(pIdx);
+                continue;
+            }
+
+            plow.X += plow.Speed * dt;
+            plow.WheelPhase += dt * 16.0;
+            plow.BeaconPhase += dt * 10.0;
+
+            double bladeX = plow.X + 54.0;
+            double clearedVol = 0;
+
+            if (plow.TargetWindowHandle == IntPtr.Zero)
+            {
+                plow.Y = _pileBaselineY;
+                int minB = Math.Clamp((int)((bladeX - 18.0) / BucketWidth), 0, _bottomPile.Length - 1);
+                int maxB = Math.Clamp((int)((bladeX + 10.0) / BucketWidth), 0, _bottomPile.Length - 1);
+                for (int b = minB; b <= maxB; b++)
+                {
+                    if (_bottomPile[b] > 0.2)
+                    {
+                        clearedVol += _bottomPile[b];
+                        _bottomPile[b] = 0;
+                    }
+                }
+
+                // Snowmen hop out of the taskbar plow's path
+                for (int i = 0; i < _snowmen.Count; i++)
+                {
+                    var sm = _snowmen[i];
+                    if (Math.Abs(sm.X - bladeX) < 38.0 && sm.Y >= _pileBaselineY - 2.0)
+                    {
+                        sm.Vy = -240.0;
+                        sm.Y -= 3.0;
+                        sm.WaveTimer = 1.2;
+                    }
+                }
+            }
+            else if (_windowDrifts.TryGetValue(plow.TargetWindowHandle, out var drift))
+            {
+                plow.Y = drift.LastTop;
+                int minB = Math.Clamp((int)((bladeX - drift.LastLeft - 18.0) / BucketWidth), 0, drift.Heights.Length - 1);
+                int maxB = Math.Clamp((int)((bladeX - drift.LastLeft + 10.0) / BucketWidth), 0, drift.Heights.Length - 1);
+                for (int b = minB; b <= maxB; b++)
+                {
+                    if (drift.Heights[b] > 0.2)
+                    {
+                        clearedVol += drift.Heights[b];
+                        drift.Heights[b] = 0;
+                    }
+                }
+            }
+            else
+            {
+                _plows.RemoveAt(pIdx);
+                continue;
+            }
+
+            if (clearedVol > 0.4)
+            {
+                int sprayCount = Math.Min(8, (int)Math.Ceiling(clearedVol * 0.35));
+                for (int k = 0; k < sprayCount && _flakes.Count < 900; k++)
+                {
+                    _flakes.Add(new Snowflake
+                    {
+                        X = bladeX + (_rng.NextDouble() - 0.3) * 14.0,
+                        Y = plow.Y - 6.0 - _rng.NextDouble() * 12.0,
+                        Vx = plow.Speed * (0.45 + _rng.NextDouble() * 0.45),
+                        Vy = -110.0 - _rng.NextDouble() * 140.0,
+                        Radius = 1.8 + _rng.NextDouble() * 2.4,
+                        Opacity = 0.92,
+                        SwayPhase = _rng.NextDouble() * 6.28,
+                        SwaySpeed = 2.0,
+                        IsFlung = true
+                    });
+                }
+            }
+
+            if (plow.X > plow.EndX)
+            {
+                _plows.RemoveAt(pIdx);
+            }
+        }
+    }
+
+    private void UpdateSantaAndPresents(double dt, AppSettings settings)
+    {
+        if (settings.Enabled && !_santa.Active)
+        {
+            _santaTimer -= dt;
+            if (_santaTimer <= 0)
+            {
+                _santaTimer = 50.0 + _rng.NextDouble() * 45.0;
+                SummonSanta(settings.EnableSounds);
+            }
+        }
+
+        if (_santa.Active)
+        {
+            _santa.X += _santa.Speed * dt;
+            _santa.BobPhase += dt * 4.5;
+            _santa.DropCooldown -= dt;
+
+            if (_santa.DropCooldown <= 0 && _santa.X > 40 && _santa.X < _width - 40)
+            {
+                _santa.DropCooldown = 0.65 + _rng.NextDouble() * 0.85;
+                _presents.Add(new GiftPresent
+                {
+                    X = _santa.X,
+                    Y = _santa.Y + 12.0,
+                    Vx = _santa.Speed * 0.18 + (_rng.NextDouble() - 0.5) * 40.0,
+                    Vy = 20.0,
+                    Angle = (_rng.NextDouble() - 0.5) * 0.4,
+                    Spin = (_rng.NextDouble() - 0.5) * 3.5,
+                    ColorVariant = _rng.Next(3)
+                });
+            }
+
+            if (_santa.X > _width + 220.0)
+                _santa.Active = false;
+        }
+
+        for (int i = _presents.Count - 1; i >= 0; i--)
+        {
+            var p = _presents[i];
+            p.Vy += 340.0 * dt;
+            p.X += p.Vx * dt;
+            p.Y += p.Vy * dt;
+            p.Angle += p.Spin * dt;
+
+            if (p.Y >= _pileBaselineY - 8.0)
+            {
+                // BLAST with snow physics + crater in bottom snow pile!
+                int centerB = Math.Clamp((int)(p.X / BucketWidth), 0, _bottomPile.Length - 1);
+                for (int b = Math.Max(0, centerB - 8); b <= Math.Min(_bottomPile.Length - 1, centerB + 8); b++)
+                {
+                    double dist = Math.Abs(b - centerB);
+                    if (dist < 4)
+                        _bottomPile[b] = Math.Max(0, _bottomPile[b] - 8.0 * (1.0 - dist / 4.0));
+                    else if (settings.PileAtBottom)
+                        _bottomPile[b] = Math.Min(settings.MaxPileHeight, _bottomPile[b] + 3.5);
+                }
+
+                for (int k = 0; k < 28 && _flakes.Count < 950; k++)
+                {
+                    double ang = -Math.PI * (0.1 + _rng.NextDouble() * 0.8);
+                    double spd = 120.0 + _rng.NextDouble() * 220.0;
+                    _flakes.Add(new Snowflake
+                    {
+                        X = p.X + (_rng.NextDouble() - 0.5) * 14.0,
+                        Y = _pileBaselineY - 8.0,
+                        Vx = Math.Cos(ang) * spd,
+                        Vy = Math.Sin(ang) * spd,
+                        Radius = 2.0 + _rng.NextDouble() * 3.0,
+                        Opacity = 0.98,
+                        SwayPhase = _rng.NextDouble() * 6.28,
+                        SwaySpeed = 2.5,
+                        IsFlung = true
+                    });
+                }
+
+                SoundService.PlayPresentBlast(settings.EnableSounds);
+                _presents.RemoveAt(i);
+            }
+        }
+    }
+
+    private void UpdateHangingStar(
+        double dt,
+        AppSettings settings,
+        double cursorX,
+        double cursorY,
+        bool cursorOnThisMonitor,
+        double cursorVx,
+        double cursorVy)
+    {
+        if (!settings.EnableHangingStar || _width <= 120) return;
+
+        _star.TwinklePhase += dt * 3.5;
+        _star.GlowBoost = Math.Max(0, _star.GlowBoost - dt * 1.4);
+
+        double starX = _star.AnchorX + Math.Sin(_star.Angle) * _star.Length;
+        double starY = Math.Cos(_star.Angle) * _star.Length;
+
+        if (cursorOnThisMonitor)
+        {
+            double dx = cursorX - starX;
+            double dy = cursorY - starY;
+            if (dx * dx + dy * dy < 34.0 * 34.0)
+            {
+                double kick = Math.Clamp(cursorVx * 0.012, -8.0, 8.0);
+                if (Math.Abs(kick) > 0.3)
+                {
+                    _star.AngularVel += kick * dt * 10.0;
+                    _star.GlowBoost = 1.0;
+
+                    for (int k = 0; k < 2 && _flakes.Count < 950; k++)
+                    {
+                        _flakes.Add(new Snowflake
+                        {
+                            X = starX + (_rng.NextDouble() - 0.5) * 12.0,
+                            Y = starY + (_rng.NextDouble() - 0.5) * 12.0,
+                            Vx = (_rng.NextDouble() - 0.5) * 90.0,
+                            Vy = 20.0 + _rng.NextDouble() * 60.0,
+                            Radius = 1.8 + _rng.NextDouble() * 1.6,
+                            Opacity = 0.98,
+                            SwayPhase = 0,
+                            SwaySpeed = 3.0,
+                            IsFlung = true
+                        });
+                    }
+                }
+            }
+        }
+
+        // Pendulum physics + subtle wind push
+        double windTorque = settings.Wind * 1.2;
+        double accel = -14.0 * Math.Sin(_star.Angle) + windTorque - _star.AngularVel * 1.3;
+        _star.AngularVel += accel * dt;
+        _star.Angle = Math.Clamp(_star.Angle + _star.AngularVel * dt, -1.05, 1.05);
     }
 
     private void UpdateIcicles(
@@ -769,9 +1039,20 @@ public sealed class SnowSimulation
                 double dx = b.X - cursorX;
                 double dy = b.Y - cursorY;
                 double dist = Math.Sqrt(dx * dx + dy * dy);
-                if (dist < b.Radius + 24.0 && dist > 0.5)
+                if (dist < b.Radius + 34.0 && dist > 0.5)
                 {
-                    b.Vx += Math.Clamp(cursorVx * 0.45 + (dx / dist) * 90.0, -240.0, 240.0) * dt * 6.0;
+                    b.Vx += Math.Clamp(cursorVx * 0.55 + (dx / dist) * 110.0, -260.0, 260.0) * dt * 6.5;
+                }
+            }
+
+            // Gentle magnetic pull toward nearby snowballs so 3 balls combine easily
+            for (int j = 0; j < _snowballs.Count; j++)
+            {
+                if (i == j) continue;
+                double sdx = _snowballs[j].X - b.X;
+                if (Math.Abs(sdx) < 95.0 && Math.Abs(sdx) > 8.0)
+                {
+                    b.Vx += Math.Sign(sdx) * 48.0 * dt;
                 }
             }
 
@@ -788,7 +1069,7 @@ public sealed class SnowSimulation
             if (b.X > _width - b.Radius - 10) { b.X = _width - b.Radius - 10; b.Vx = -Math.Abs(b.Vx) * 0.5; }
         }
 
-        // If 3 snowballs cluster together (within 42px), merge them into a Snowman!
+        // If 3 snowballs cluster together (within 78px), merge them into a Snowman!
         if (_snowballs.Count >= 3)
         {
             for (int i = 0; i < _snowballs.Count; i++)
@@ -797,7 +1078,7 @@ public sealed class SnowSimulation
                 var group = new List<int> { i };
                 for (int j = 0; j < _snowballs.Count; j++)
                 {
-                    if (i != j && Math.Abs(_snowballs[j].X - anchor.X) < 44.0)
+                    if (i != j && Math.Abs(_snowballs[j].X - anchor.X) < 78.0)
                         group.Add(j);
                 }
                 if (group.Count >= 3)
@@ -816,8 +1097,25 @@ public sealed class SnowSimulation
                     foreach (int idx in toRemoveIdx)
                         _snowballs.RemoveAt(idx);
 
-                    double scale = Math.Clamp(avgR / 11.0, 0.9, 1.55);
+                    double scale = Math.Clamp(avgR / 10.5, 0.95, 1.55);
                     SpawnSnowman(avgX, scale);
+
+                    // Celebration snow puff!
+                    for (int k = 0; k < 14 && _flakes.Count < 950; k++)
+                    {
+                        _flakes.Add(new Snowflake
+                        {
+                            X = avgX + (_rng.NextDouble() - 0.5) * 24.0,
+                            Y = _pileBaselineY - 24.0,
+                            Vx = (_rng.NextDouble() - 0.5) * 140.0,
+                            Vy = -90.0 - _rng.NextDouble() * 120.0,
+                            Radius = 2.0 + _rng.NextDouble() * 2.0,
+                            Opacity = 0.95,
+                            SwayPhase = 0,
+                            SwaySpeed = 2.0,
+                            IsFlung = true
+                        });
+                    }
                     break;
                 }
             }

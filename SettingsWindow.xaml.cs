@@ -57,7 +57,10 @@ public partial class SettingsWindow : Window
         CursorPartCheck.IsChecked = _settings.CursorParting;
         CursorShovelCheck.IsChecked = _settings.CursorShoveling;
         IciclesCheck.IsChecked = _settings.EnableIcicles;
+        LightsCheck.IsChecked = _settings.EnableChristmasLights;
+        StarCheck.IsChecked = _settings.EnableHangingStar;
         CabinCheck.IsChecked = _settings.EnableCabin;
+        SoundsCheck.IsChecked = _settings.EnableSounds;
 
         AutoWeatherCheck.IsChecked = _settings.AutoWeatherEnabled;
         CityBox.Text = _settings.WeatherLocation;
@@ -96,7 +99,10 @@ public partial class SettingsWindow : Window
         _settings.CursorParting = CursorPartCheck.IsChecked == true;
         _settings.CursorShoveling = CursorShovelCheck.IsChecked == true;
         _settings.EnableIcicles = IciclesCheck.IsChecked == true;
+        _settings.EnableChristmasLights = LightsCheck.IsChecked == true;
+        _settings.EnableHangingStar = StarCheck.IsChecked == true;
         _settings.EnableCabin = CabinCheck.IsChecked == true;
+        _settings.EnableSounds = SoundsCheck.IsChecked == true;
 
         UpdateLabels();
         _settings.Save();
@@ -136,6 +142,16 @@ public partial class SettingsWindow : Window
     private void OnRollSnowballClicked(object sender, RoutedEventArgs e)
     {
         _overlayManager.SpawnSnowball();
+    }
+
+    private void OnStackSnowballsClicked(object sender, RoutedEventArgs e)
+    {
+        _overlayManager.TryStackSnowballs();
+    }
+
+    private void OnSummonSantaClicked(object sender, RoutedEventArgs e)
+    {
+        _overlayManager.SummonSanta();
     }
 
     private void OnBuildSnowmanClicked(object sender, RoutedEventArgs e)

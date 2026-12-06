@@ -105,10 +105,12 @@ public partial class OverlayWindow : Window
         double cursorYDip = (cursorYPhys - b.Top) / _dpiY;
 
         _simulation.Update(dt, settings, _localLedges, cursorXDip, cursorYDip, cursorOnThis);
-        _canvas.UpdateFrame(_localLedges, settings.EnableCabin);
+        _canvas.UpdateFrame(_localLedges, settings.EnableCabin, settings.EnableChristmasLights, settings.EnableHangingStar);
     }
 
     public void SpawnSnowball(double? xDip = null) => _simulation.SpawnSnowball(xDip);
+    public bool TryStackSnowballs() => _simulation.TryStackSnowballs();
+    public void SummonSanta(bool playSound) => _simulation.SummonSanta(playSound);
     public void SpawnGingerbreadMan(double? xDip = null) => _simulation.SpawnGingerbreadMan(xDip);
     public void SpawnSnowman(double? xDip = null, double? scale = null) => _simulation.SpawnSnowman(xDip, scale);
     public void ClearSnowmen() => _simulation.ClearSnowmen();

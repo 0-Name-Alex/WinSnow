@@ -18,6 +18,9 @@ public sealed class AppSettings
     public bool CursorShoveling { get; set; } = true;
     public bool EnableIcicles { get; set; } = true;
     public bool EnableCabin { get; set; } = true;
+    public bool EnableChristmasLights { get; set; } = true;
+    public bool EnableHangingStar { get; set; } = true;
+    public bool EnableSounds { get; set; } = true;
     public bool MultiMonitor { get; set; } = true;
     public bool AutoWeatherEnabled { get; set; } = false;
     public string WeatherLocation { get; set; } = "";    // Optional city name; empty = IP geolocation

@@ -96,15 +96,20 @@
                     <CheckBox x:Name="CursorPartCheck" Content="Flakes part around mouse cursor" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
                     <CheckBox x:Name="CursorShovelCheck" Content="Carve / shovel snow piles with mouse cursor" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
                     <CheckBox x:Name="IciclesCheck" Content="Grow ice crystals (icicles) along top edge when idle" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    <CheckBox x:Name="LightsCheck" Content="Christmas string lights on top of each window" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    <CheckBox x:Name="StarCheck" Content="Interactive hanging star on top right" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
                     <CheckBox x:Name="CabinCheck" Content="Show cozy glowing snowy cabin on taskbar" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    <CheckBox x:Name="SoundsCheck" Content="Play Jingle Bells &amp; present blast sounds" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
 
                     <WrapPanel Margin="0,10,0,0">
                         <Button Content="Roll Snowball" Margin="0,0,8,6" Click="OnRollSnowballClicked"/>
+                        <Button Content="Stack 3 Balls" Margin="0,0,8,6" Click="OnStackSnowballsClicked"/>
                         <Button Content="Build Snowman" Margin="0,0,8,6" Click="OnBuildSnowmanClicked"/>
                         <Button Content="Stronger Snowman" Margin="0,0,8,6" Click="OnBuildStrongSnowmanClicked"/>
+                        <Button Content="Summon Santa" Margin="0,0,8,6" Click="OnSummonSantaClicked"/>
                         <Button Content="Gingerbread Man" Margin="0,0,8,6" Click="OnGingerbreadClicked"/>
                         <Button Content="Clear Snowmen" Background="#334155" Margin="0,0,8,6" Click="OnClearSnowmenClicked"/>
-                        <Button Content="Clear Snow (Plow)" Background="#334155" Margin="0,0,0,6" Click="OnClearClicked"/>
+                        <Button Content="Plow All Snow" Background="#334155" Margin="0,0,0,6" Click="OnClearClicked"/>
                     </WrapPanel>
                 </StackPanel>
             </Border>

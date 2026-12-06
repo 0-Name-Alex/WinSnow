@@ -76,6 +76,8 @@ public sealed class SnowOverlayManager : IDisposable
     }
 
     public void SpawnSnowball() => GetTargetOverlay()?.SpawnSnowball();
+    public void TryStackSnowballs() => GetTargetOverlay()?.TryStackSnowballs();
+    public void SummonSanta() => GetTargetOverlay()?.SummonSanta(_settings.EnableSounds);
     public void SpawnGingerbreadMan() => GetTargetOverlay()?.SpawnGingerbreadMan();
     public void SpawnSnowman(double? scale = null) => GetTargetOverlay()?.SpawnSnowman(null, scale);
 

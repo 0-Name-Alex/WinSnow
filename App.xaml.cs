@@ -44,8 +44,10 @@ public partial class App : System.Windows.Application
 
         _trayService.ToggleSnowRequested += ToggleSnow;
         _trayService.RollSnowballRequested += () => _overlayManager.SpawnSnowball();
+        _trayService.StackSnowballsRequested += () => _overlayManager.TryStackSnowballs();
         _trayService.BuildSnowmanRequested += () => _overlayManager.SpawnSnowman();
         _trayService.BuildStrongSnowmanRequested += () => _overlayManager.SpawnSnowman(1.55);
+        _trayService.SummonSantaRequested += () => _overlayManager.SummonSanta();
         _trayService.SpawnGingerbreadRequested += () => _overlayManager.SpawnGingerbreadMan();
         _trayService.ClearSnowmenRequested += () => _overlayManager.ClearSnowmen();
         _trayService.ClearPilesRequested += () => _overlayManager.ClearPiles();
@@ -177,6 +179,9 @@ public partial class App : System.Windows.Application
                 break;
             case "--snowball":
                 _overlayManager.SpawnSnowball();
+                break;
+            case "--santa":
+                _overlayManager.SummonSanta();
                 break;
             case "--gingerbread":
                 _overlayManager.SpawnGingerbreadMan();
