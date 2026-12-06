@@ -12,7 +12,10 @@ public sealed class TrayService : IDisposable
     private readonly AppSettings _settings;
 
     public event Action? ToggleSnowRequested;
+    public event Action? RollSnowballRequested;
     public event Action? BuildSnowmanRequested;
+    public event Action? BuildStrongSnowmanRequested;
+    public event Action? SpawnGingerbreadRequested;
     public event Action? ClearSnowmenRequested;
     public event Action? ClearPilesRequested;
     public event Action? OpenSettingsRequested;
@@ -29,9 +32,14 @@ public sealed class TrayService : IDisposable
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(_toggleItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Roll Snowball (Combine 3 = Snowman)", null, (_, _) => RollSnowballRequested?.Invoke()));
         menu.Items.Add(new ToolStripMenuItem("Build Snowman", null, (_, _) => BuildSnowmanRequested?.Invoke()));
+        menu.Items.Add(new ToolStripMenuItem("Build Stronger Snowman", null, (_, _) => BuildStrongSnowmanRequested?.Invoke()));
+        menu.Items.Add(new ToolStripMenuItem("Add Gingerbread Man", null, (_, _) => SpawnGingerbreadRequested?.Invoke()));
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Clear Snowmen", null, (_, _) => ClearSnowmenRequested?.Invoke()));
-        menu.Items.Add(new ToolStripMenuItem("Clear Snow Piles", null, (_, _) => ClearPilesRequested?.Invoke()));
+        menu.Items.Add(new ToolStripMenuItem("Clear Snow Piles (Snowplow)", null, (_, _) => ClearPilesRequested?.Invoke()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Settings...", null, (_, _) => OpenSettingsRequested?.Invoke()));
         menu.Items.Add(new ToolStripSeparator());

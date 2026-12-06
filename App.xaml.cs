@@ -43,7 +43,10 @@ public partial class App : System.Windows.Application
             OnWeatherResult);
 
         _trayService.ToggleSnowRequested += ToggleSnow;
+        _trayService.RollSnowballRequested += () => _overlayManager.SpawnSnowball();
         _trayService.BuildSnowmanRequested += () => _overlayManager.SpawnSnowman();
+        _trayService.BuildStrongSnowmanRequested += () => _overlayManager.SpawnSnowman(1.55);
+        _trayService.SpawnGingerbreadRequested += () => _overlayManager.SpawnGingerbreadMan();
         _trayService.ClearSnowmenRequested += () => _overlayManager.ClearSnowmen();
         _trayService.ClearPilesRequested += () => _overlayManager.ClearPiles();
         _trayService.OpenSettingsRequested += ShowSettingsWindow;
@@ -171,6 +174,12 @@ public partial class App : System.Windows.Application
                 break;
             case "--snowman":
                 _overlayManager.SpawnSnowman();
+                break;
+            case "--snowball":
+                _overlayManager.SpawnSnowball();
+                break;
+            case "--gingerbread":
+                _overlayManager.SpawnGingerbreadMan();
                 break;
             case "--settings":
             default:

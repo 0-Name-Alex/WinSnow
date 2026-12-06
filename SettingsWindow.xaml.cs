@@ -56,6 +56,8 @@ public partial class SettingsWindow : Window
         PileHeightSlider.Value = _settings.MaxPileHeight;
         CursorPartCheck.IsChecked = _settings.CursorParting;
         CursorShovelCheck.IsChecked = _settings.CursorShoveling;
+        IciclesCheck.IsChecked = _settings.EnableIcicles;
+        CabinCheck.IsChecked = _settings.EnableCabin;
 
         AutoWeatherCheck.IsChecked = _settings.AutoWeatherEnabled;
         CityBox.Text = _settings.WeatherLocation;
@@ -93,6 +95,8 @@ public partial class SettingsWindow : Window
         _settings.MaxPileHeight = PileHeightSlider.Value;
         _settings.CursorParting = CursorPartCheck.IsChecked == true;
         _settings.CursorShoveling = CursorShovelCheck.IsChecked == true;
+        _settings.EnableIcicles = IciclesCheck.IsChecked == true;
+        _settings.EnableCabin = CabinCheck.IsChecked == true;
 
         UpdateLabels();
         _settings.Save();
@@ -129,9 +133,24 @@ public partial class SettingsWindow : Window
         WeatherStatusText.Text = summary;
     }
 
+    private void OnRollSnowballClicked(object sender, RoutedEventArgs e)
+    {
+        _overlayManager.SpawnSnowball();
+    }
+
     private void OnBuildSnowmanClicked(object sender, RoutedEventArgs e)
     {
         _overlayManager.SpawnSnowman();
+    }
+
+    private void OnBuildStrongSnowmanClicked(object sender, RoutedEventArgs e)
+    {
+        _overlayManager.SpawnSnowman(1.55);
+    }
+
+    private void OnGingerbreadClicked(object sender, RoutedEventArgs e)
+    {
+        _overlayManager.SpawnGingerbreadMan();
     }
 
     private void OnClearSnowmenClicked(object sender, RoutedEventArgs e)

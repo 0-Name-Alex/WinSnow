@@ -62,6 +62,37 @@ public sealed class SnowplowTruck
     public bool Active;
 }
 
+public sealed class Icicle
+{
+    public double X;
+    public double Width;
+    public double Length;
+    public double MaxLength;
+    public double Opacity;
+    public bool Detached;
+    public double Y;
+    public double Vy;
+}
+
+public sealed class Snowball
+{
+    public double X;
+    public double Y;
+    public double Vx;
+    public double Vy;
+    public double Radius;
+}
+
+public sealed class GingerbreadMan
+{
+    public double X;
+    public double Y;
+    public double TargetX;
+    public double WanderTimer;
+    public double HopPhase;
+    public double WaveTimer;
+}
+
 internal sealed class WindowDrift
 {
     public double LastLeft;
@@ -77,6 +108,9 @@ public sealed class SnowSimulation
     private readonly Random _rng = new();
     private readonly List<Snowflake> _flakes = new(450);
     private readonly List<Snowman> _snowmen = new(16);
+    private readonly List<Icicle> _icicles = new(64);
+    private readonly List<Snowball> _snowballs = new(24);
+    private readonly List<GingerbreadMan> _gingerbreadMen = new(8);
     private readonly SnowplowTruck _plow = new();
     private readonly Dictionary<IntPtr, WindowDrift> _windowDrifts = new();
     private readonly HashSet<IntPtr> _activeHandles = new();
@@ -88,11 +122,16 @@ public sealed class SnowSimulation
     private double _pileBaselineY;
     private double[] _bottomPile = [];
     private double _spawnAccumulator;
+    private double _idleSeconds;
+    private double _icicleSpawnTimer;
     private double _lastCursorX = double.NaN;
     private double _lastCursorY = double.NaN;
 
     public IReadOnlyList<Snowflake> Flakes => _flakes;
     public IReadOnlyList<Snowman> Snowmen => _snowmen;
+    public IReadOnlyList<Icicle> Icicles => _icicles;
+    public IReadOnlyList<Snowball> Snowballs => _snowballs;
+    public IReadOnlyList<GingerbreadMan> GingerbreadMen => _gingerbreadMen;
     public SnowplowTruck Plow => _plow;
     public double[] BottomPile => _bottomPile;
     public double PileBaselineY => _pileBaselineY;
@@ -142,14 +181,44 @@ public sealed class SnowSimulation
     public void ClearSnowmen()
     {
         _snowmen.Clear();
+        _snowballs.Clear();
+        _gingerbreadMen.Clear();
     }
 
-    public void SpawnSnowman(double? xDip = null)
+    public void SpawnSnowball(double? xDip = null)
+    {
+        if (_width <= 80) return;
+        double x = xDip ?? (80.0 + _rng.NextDouble() * Math.Max(40.0, _width - 160.0));
+        _snowballs.Add(new Snowball
+        {
+            X = x,
+            Y = Math.Max(40, _pileBaselineY - 60),
+            Vx = (_rng.NextDouble() - 0.5) * 40.0,
+            Vy = 0,
+            Radius = 7.5 + _rng.NextDouble() * 3.0
+        });
+    }
+
+    public void SpawnGingerbreadMan(double? xDip = null)
+    {
+        if (_width <= 80) return;
+        double x = xDip ?? (80.0 + _rng.NextDouble() * Math.Max(40.0, _width - 160.0));
+        _gingerbreadMen.Add(new GingerbreadMan
+        {
+            X = x,
+            Y = _pileBaselineY,
+            TargetX = x,
+            WanderTimer = 1.5 + _rng.NextDouble() * 3.0,
+            WaveTimer = 1.5
+        });
+    }
+
+    public void SpawnSnowman(double? xDip = null, double? scaleOverride = null)
     {
         if (_width <= 80) return;
 
         double x = xDip ?? (60.0 + _rng.NextDouble() * Math.Max(40.0, _width - 120.0));
-        double scale = 0.85 + _rng.NextDouble() * 0.35;
+        double scale = scaleOverride ?? (0.85 + _rng.NextDouble() * 0.35);
 
         // Scoop a little snow around the snowman's base to make it look nestled in
         int centerBucket = Math.Clamp((int)(x / BucketWidth), 0, _bottomPile.Length - 1);
@@ -177,7 +246,8 @@ public sealed class SnowSimulation
     public void ClearAll()
     {
         ClearPiles();
-        _snowmen.Clear();
+        ClearSnowmen();
+        _icicles.Clear();
         _flakes.Clear();
     }
 
@@ -194,7 +264,7 @@ public sealed class SnowSimulation
 
         dt = Math.Min(dt, 0.05);
 
-        // Cursor velocity for shoveling
+        // Cursor velocity & idle tracking
         double cursorVx = 0;
         double cursorVy = 0;
         if (cursorOnThisMonitor && !double.IsNaN(_lastCursorX))
@@ -202,6 +272,9 @@ public sealed class SnowSimulation
             cursorVx = (cursorX - _lastCursorX) / dt;
             cursorVy = (cursorY - _lastCursorY) / dt;
         }
+        bool cursorMoved = Math.Abs(cursorVx) > 8.0 || Math.Abs(cursorVy) > 8.0;
+        _idleSeconds = cursorMoved ? 0 : _idleSeconds + dt;
+
         _lastCursorX = cursorOnThisMonitor ? cursorX : double.NaN;
         _lastCursorY = cursorOnThisMonitor ? cursorY : double.NaN;
 
@@ -566,6 +639,221 @@ public sealed class SnowSimulation
             // Spring-damper back to upright
             s.TiltVelocity += (-s.TiltAngle * 42.0 - s.TiltVelocity * 6.5) * dt;
             s.TiltAngle = Math.Clamp(s.TiltAngle + s.TiltVelocity * dt, -0.28, 0.28);
+        }
+
+        // Update icicles / ice crystals along top edge of screen
+        UpdateIcicles(dt, settings, cursorX, cursorY, cursorOnThisMonitor, cursorVx, cursorVy);
+
+        // Update rollable snowballs & merge 3 snowballs into a new Snowman!
+        UpdateSnowballs(dt, cursorX, cursorY, cursorOnThisMonitor, cursorVx, cursorVy);
+
+        // Update gingerbread men
+        UpdateGingerbreadMen(dt, cursorX, cursorY, cursorOnThisMonitor);
+    }
+
+    private void UpdateIcicles(
+        double dt,
+        AppSettings settings,
+        double cursorX,
+        double cursorY,
+        bool cursorOnThisMonitor,
+        double cursorVx,
+        double cursorVy)
+    {
+        if (!settings.EnableIcicles)
+        {
+            _icicles.Clear();
+            return;
+        }
+
+        // Grow icicles faster when the user is idle (> 4s), or slowly while snowing
+        double growthMult = _idleSeconds > 4.0 ? 2.8 : (settings.Enabled ? 0.55 : 0.0);
+        if (growthMult > 0 && _icicles.Count < 42)
+        {
+            _icicleSpawnTimer += dt * growthMult;
+            if (_icicleSpawnTimer >= 0.85)
+            {
+                _icicleSpawnTimer = 0;
+                double x = 16.0 + _rng.NextDouble() * Math.Max(40.0, _width - 32.0);
+                _icicles.Add(new Icicle
+                {
+                    X = x,
+                    Width = 5.0 + _rng.NextDouble() * 8.0,
+                    Length = 2.0,
+                    MaxLength = 24.0 + _rng.NextDouble() * 52.0,
+                    Opacity = 0.65 + _rng.NextDouble() * 0.3,
+                    Detached = false,
+                    Y = 0,
+                    Vy = 0
+                });
+            }
+        }
+
+        double cursorSpeed = Math.Sqrt(cursorVx * cursorVx + cursorVy * cursorVy);
+        for (int i = _icicles.Count - 1; i >= 0; i--)
+        {
+            var ic = _icicles[i];
+            if (!ic.Detached)
+            {
+                if (growthMult > 0 && ic.Length < ic.MaxLength)
+                {
+                    ic.Length = Math.Min(ic.MaxLength, ic.Length + (3.2 + _rng.NextDouble() * 2.5) * growthMult * dt);
+                }
+
+                // Detach if cursor swipes near top edge or if fully grown & random snap
+                bool hitByCursor = cursorOnThisMonitor && cursorY <= ic.Length + 12.0 && Math.Abs(cursorX - ic.X) < 24.0 && cursorSpeed > 40.0;
+                if (hitByCursor || (ic.Length >= ic.MaxLength && _rng.NextDouble() < 0.004))
+                {
+                    ic.Detached = true;
+                    ic.Vy = 30.0;
+                }
+            }
+            else
+            {
+                ic.Vy += 680.0 * dt;
+                ic.Y += ic.Vy * dt;
+
+                if (ic.Y + ic.Length >= _pileBaselineY)
+                {
+                    // Shatter into ice sparkles!
+                    for (int k = 0; k < 6 && _flakes.Count < 850; k++)
+                    {
+                        _flakes.Add(new Snowflake
+                        {
+                            X = ic.X + (_rng.NextDouble() - 0.5) * 14.0,
+                            Y = _pileBaselineY - 4.0,
+                            Vx = (_rng.NextDouble() - 0.5) * 140.0,
+                            Vy = -80.0 - _rng.NextDouble() * 120.0,
+                            Radius = 1.5 + _rng.NextDouble() * 1.8,
+                            Opacity = 0.95,
+                            SwayPhase = 0,
+                            SwaySpeed = 3.0,
+                            IsFlung = true
+                        });
+                    }
+                    _icicles.RemoveAt(i);
+                }
+            }
+        }
+    }
+
+    private void UpdateSnowballs(
+        double dt,
+        double cursorX,
+        double cursorY,
+        bool cursorOnThisMonitor,
+        double cursorVx,
+        double cursorVy)
+    {
+        for (int i = _snowballs.Count - 1; i >= 0; i--)
+        {
+            var b = _snowballs[i];
+            if (b.Y < _pileBaselineY - b.Radius * 0.7)
+            {
+                b.Vy += 520.0 * dt;
+                b.Y += b.Vy * dt;
+                if (b.Y >= _pileBaselineY - b.Radius * 0.7)
+                {
+                    b.Y = _pileBaselineY - b.Radius * 0.7;
+                    b.Vy = 0;
+                }
+            }
+            else
+            {
+                b.Y = _pileBaselineY - b.Radius * 0.7;
+            }
+
+            // Cursor pushes/rolls snowballs!
+            if (cursorOnThisMonitor)
+            {
+                double dx = b.X - cursorX;
+                double dy = b.Y - cursorY;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                if (dist < b.Radius + 24.0 && dist > 0.5)
+                {
+                    b.Vx += Math.Clamp(cursorVx * 0.45 + (dx / dist) * 90.0, -240.0, 240.0) * dt * 6.0;
+                }
+            }
+
+            b.X += b.Vx * dt;
+            b.Vx *= Math.Pow(0.25, dt); // friction
+
+            // Rolling grows the snowball slightly up to 22px
+            if (Math.Abs(b.Vx) > 15.0 && b.Radius < 22.0)
+            {
+                b.Radius = Math.Min(22.0, b.Radius + Math.Abs(b.Vx) * 0.006 * dt);
+            }
+
+            if (b.X < b.Radius + 10) { b.X = b.Radius + 10; b.Vx = Math.Abs(b.Vx) * 0.5; }
+            if (b.X > _width - b.Radius - 10) { b.X = _width - b.Radius - 10; b.Vx = -Math.Abs(b.Vx) * 0.5; }
+        }
+
+        // If 3 snowballs cluster together (within 42px), merge them into a Snowman!
+        if (_snowballs.Count >= 3)
+        {
+            for (int i = 0; i < _snowballs.Count; i++)
+            {
+                var anchor = _snowballs[i];
+                var group = new List<int> { i };
+                for (int j = 0; j < _snowballs.Count; j++)
+                {
+                    if (i != j && Math.Abs(_snowballs[j].X - anchor.X) < 44.0)
+                        group.Add(j);
+                }
+                if (group.Count >= 3)
+                {
+                    double avgX = 0;
+                    double avgR = 0;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        avgX += _snowballs[group[k]].X;
+                        avgR += _snowballs[group[k]].Radius;
+                    }
+                    avgX /= 3.0;
+                    avgR /= 3.0;
+
+                    var toRemoveIdx = group.Take(3).OrderByDescending(idx => idx).ToList();
+                    foreach (int idx in toRemoveIdx)
+                        _snowballs.RemoveAt(idx);
+
+                    double scale = Math.Clamp(avgR / 11.0, 0.9, 1.55);
+                    SpawnSnowman(avgX, scale);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void UpdateGingerbreadMen(double dt, double cursorX, double cursorY, bool cursorOnThisMonitor)
+    {
+        for (int i = 0; i < _gingerbreadMen.Count; i++)
+        {
+            var g = _gingerbreadMen[i];
+            g.Y = _pileBaselineY;
+            if (g.WaveTimer > 0) g.WaveTimer = Math.Max(0, g.WaveTimer - dt);
+
+            g.WanderTimer -= dt;
+            if (g.WanderTimer <= 0)
+            {
+                g.WanderTimer = 2.2 + _rng.NextDouble() * 3.5;
+                g.TargetX = Math.Clamp(g.X + (_rng.NextDouble() - 0.5) * 240.0, 35.0, Math.Max(50.0, _width - 35.0));
+            }
+
+            double dx = g.TargetX - g.X;
+            if (Math.Abs(dx) > 3.0)
+            {
+                g.X += Math.Sign(dx) * Math.Min(Math.Abs(dx), 44.0 * dt);
+                g.HopPhase += dt * 15.0;
+            }
+            else
+            {
+                g.HopPhase = 0;
+            }
+
+            if (cursorOnThisMonitor && Math.Abs(cursorX - g.X) < 40 && Math.Abs(cursorY - (g.Y - 20)) < 40)
+            {
+                g.WaveTimer = 1.0;
+            }
         }
     }
 

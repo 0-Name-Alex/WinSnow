@@ -10,6 +10,7 @@ public sealed class SnowCanvas : FrameworkElement
 {
     private readonly SnowSimulation _simulation;
     private IReadOnlyList<LocalLedge> _ledges = Array.Empty<LocalLedge>();
+    private bool _showCabin = true;
 
     private static readonly System.Windows.Media.Brush SnowPileBrush;
     private static readonly System.Windows.Media.Brush SnowmanBodyBrush;
@@ -22,6 +23,13 @@ public sealed class SnowCanvas : FrameworkElement
     private static readonly System.Windows.Media.Brush PlowCabWindowBrush;
     private static readonly System.Windows.Media.Brush PlowBladeBrush;
     private static readonly System.Windows.Media.Brush BeaconGlowBrush;
+    private static readonly System.Windows.Media.Brush IcicleBrush;
+    private static readonly System.Windows.Media.Brush IcicleHighlightBrush;
+    private static readonly System.Windows.Media.Brush CabinWallBrush;
+    private static readonly System.Windows.Media.Brush CabinRoofBrush;
+    private static readonly System.Windows.Media.Brush CabinWindowBrush;
+    private static readonly System.Windows.Media.Brush GingerbreadBrush;
+    private static readonly System.Windows.Media.Brush IcingBrush;
     private static readonly System.Windows.Media.Pen StickArmPen;
     private static readonly System.Windows.Media.Pen PlowRimPen;
     private static readonly System.Windows.Media.Brush[] ScarfBrushes;
@@ -58,6 +66,13 @@ public sealed class SnowCanvas : FrameworkElement
         PlowCabWindowBrush = FreezeBrush(Color.FromRgb(147, 197, 253));
         PlowBladeBrush = FreezeBrush(Color.FromRgb(148, 163, 184));
         BeaconGlowBrush = FreezeBrush(Color.FromArgb(170, 251, 191, 36));
+        IcicleBrush = FreezeBrush(Color.FromArgb(190, 196, 235, 255));
+        IcicleHighlightBrush = FreezeBrush(Color.FromArgb(220, 240, 250, 255));
+        CabinWallBrush = FreezeBrush(Color.FromRgb(120, 74, 42));
+        CabinRoofBrush = FreezeBrush(Color.FromRgb(88, 52, 28));
+        CabinWindowBrush = FreezeBrush(Color.FromArgb(240, 253, 224, 71));
+        GingerbreadBrush = FreezeBrush(Color.FromRgb(180, 105, 50));
+        IcingBrush = FreezeBrush(Color.FromRgb(250, 250, 255));
 
         var rimPen = new System.Windows.Media.Pen(FreezeBrush(Color.FromRgb(226, 232, 240)), 1.6);
         rimPen.Freeze();
@@ -99,9 +114,10 @@ public sealed class SnowCanvas : FrameworkElement
         IsHitTestVisible = false;
     }
 
-    public void UpdateFrame(IReadOnlyList<LocalLedge> ledges)
+    public void UpdateFrame(IReadOnlyList<LocalLedge> ledges, bool showCabin = true)
     {
         _ledges = ledges;
+        _showCabin = showCabin;
         InvalidateVisual();
     }
 
@@ -122,11 +138,32 @@ public sealed class SnowCanvas : FrameworkElement
             DrawPileSegment(dc, seg.StartX, seg.TopY, seg.Heights, seg.StartBucket, seg.EndBucket);
         }
 
+        // 2b. Render cozy glowing snowy cabin on the right side of the taskbar
+        if (_showCabin && _simulation.Width > 260)
+        {
+            DrawCozyCabin(dc, _simulation.Width - 110, _simulation.PileBaselineY);
+        }
+
         // 3. Render snowmen sitting on the bottom snow pile
         var snowmen = _simulation.Snowmen;
         for (int i = 0; i < snowmen.Count; i++)
         {
             DrawSnowman(dc, snowmen[i]);
+        }
+
+        // 3b. Render rollable snowballs
+        var snowballs = _simulation.Snowballs;
+        for (int i = 0; i < snowballs.Count; i++)
+        {
+            var b = snowballs[i];
+            dc.DrawEllipse(SnowmanBodyBrush, SnowmanOutlinePen, new Point(b.X, b.Y), b.Radius, b.Radius);
+        }
+
+        // 3c. Render gingerbread men
+        var gmen = _simulation.GingerbreadMen;
+        for (int i = 0; i < gmen.Count; i++)
+        {
+            DrawGingerbreadMan(dc, gmen[i]);
         }
 
         // 4. Render snowplow truck if clearing
@@ -135,7 +172,14 @@ public sealed class SnowCanvas : FrameworkElement
             DrawSnowplow(dc, _simulation.Plow);
         }
 
-        // 5. Render falling & flung snowflakes
+        // 5. Render icicles / ice crystals along top edge
+        var icicles = _simulation.Icicles;
+        for (int i = 0; i < icicles.Count; i++)
+        {
+            DrawIcicle(dc, icicles[i]);
+        }
+
+        // 6. Render falling & flung snowflakes
         var flakes = _simulation.Flakes;
         for (int i = 0; i < flakes.Count; i++)
         {
@@ -325,5 +369,87 @@ public sealed class SnowCanvas : FrameworkElement
             dc.DrawEllipse(HatBrush, null, new Point(wx, wy), 8.5, 8.5);
             dc.DrawEllipse(PlowBladeBrush, PlowRimPen, new Point(wx, wy), 4.0, 4.0);
         }
+    }
+
+    private static void DrawIcicle(DrawingContext dc, Icicle ic)
+    {
+        if (ic.Length < 1.5) return;
+        double hw = ic.Width * 0.5;
+        double y0 = ic.Y;
+        double yTip = ic.Y + ic.Length;
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(new Point(ic.X - hw, y0), true, true);
+            ctx.LineTo(new Point(ic.X + hw, y0), false, false);
+            ctx.LineTo(new Point(ic.X, yTip), false, false);
+        }
+        geo.Freeze();
+
+        dc.PushOpacity(ic.Opacity);
+        dc.DrawGeometry(IcicleBrush, null, geo);
+        dc.DrawLine(new System.Windows.Media.Pen(IcicleHighlightBrush, 1.0), new Point(ic.X - hw * 0.25, y0 + 1), new Point(ic.X, yTip - 2));
+        dc.Pop();
+    }
+
+    private static void DrawCozyCabin(DrawingContext dc, double cx, double baseY)
+    {
+        // Chimney
+        dc.DrawRectangle(CabinRoofBrush, null, new Rect(cx + 12, baseY - 50, 8, 16));
+        // Cabin walls
+        dc.DrawRoundedRectangle(CabinWallBrush, null, new Rect(cx - 24, baseY - 30, 48, 30), 2, 2);
+        // Door
+        dc.DrawRoundedRectangle(CabinRoofBrush, null, new Rect(cx - 5, baseY - 18, 10, 18), 2, 2);
+        // Warm glowing windows
+        dc.DrawRoundedRectangle(CabinWindowBrush, null, new Rect(cx - 19, baseY - 22, 9, 9), 1.5, 1.5);
+        dc.DrawRoundedRectangle(CabinWindowBrush, null, new Rect(cx + 10, baseY - 22, 9, 9), 1.5, 1.5);
+
+        // Roof + snow cap
+        var roofGeo = new StreamGeometry();
+        using (var ctx = roofGeo.Open())
+        {
+            ctx.BeginFigure(new Point(cx - 30, baseY - 28), true, true);
+            ctx.LineTo(new Point(cx, baseY - 50), false, false);
+            ctx.LineTo(new Point(cx + 30, baseY - 28), false, false);
+        }
+        roofGeo.Freeze();
+        dc.DrawGeometry(CabinRoofBrush, null, roofGeo);
+
+        var snowRoofGeo = new StreamGeometry();
+        using (var ctx = snowRoofGeo.Open())
+        {
+            ctx.BeginFigure(new Point(cx - 31, baseY - 28), true, true);
+            ctx.LineTo(new Point(cx, baseY - 52), false, false);
+            ctx.LineTo(new Point(cx + 31, baseY - 28), false, false);
+            ctx.LineTo(new Point(cx + 26, baseY - 26), false, false);
+            ctx.LineTo(new Point(cx, baseY - 45), false, false);
+            ctx.LineTo(new Point(cx - 26, baseY - 26), false, false);
+        }
+        snowRoofGeo.Freeze();
+        dc.DrawGeometry(SnowPileBrush, null, snowRoofGeo);
+    }
+
+    private static void DrawGingerbreadMan(DrawingContext dc, GingerbreadMan g)
+    {
+        double hop = g.HopPhase > 0 ? Math.Abs(Math.Sin(g.HopPhase)) * 3.0 : 0;
+        double y = g.Y - hop;
+
+        // Legs
+        dc.DrawRoundedRectangle(GingerbreadBrush, null, new Rect(g.X - 6, y - 9, 4.5, 9), 2, 2);
+        dc.DrawRoundedRectangle(GingerbreadBrush, null, new Rect(g.X + 1.5, y - 9, 4.5, 9), 2, 2);
+        // Body
+        dc.DrawRoundedRectangle(GingerbreadBrush, null, new Rect(g.X - 6.5, y - 22, 13, 14), 4, 4);
+        // Arms
+        double wave = g.WaveTimer > 0 ? Math.Sin(g.WaveTimer * 16.0) * 4.0 : 0;
+        dc.DrawRoundedRectangle(GingerbreadBrush, null, new Rect(g.X - 12, y - 21, 6, 4), 2, 2);
+        dc.DrawRoundedRectangle(GingerbreadBrush, null, new Rect(g.X + 6, y - 21 - wave, 6, 4), 2, 2);
+        // Head
+        dc.DrawEllipse(GingerbreadBrush, null, new Point(g.X, y - 27), 6.5, 6.5);
+        // Icing eyes & buttons
+        dc.DrawEllipse(IcingBrush, null, new Point(g.X - 2.2, y - 28), 1.1, 1.1);
+        dc.DrawEllipse(IcingBrush, null, new Point(g.X + 2.2, y - 28), 1.1, 1.1);
+        dc.DrawEllipse(ScarfBrushes[0], null, new Point(g.X, y - 17), 1.4, 1.4);
+        dc.DrawEllipse(ScarfBrushes[2], null, new Point(g.X, y - 13), 1.4, 1.4);
     }
 }

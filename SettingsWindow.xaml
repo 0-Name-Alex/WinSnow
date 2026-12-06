@@ -94,12 +94,17 @@
                     <Slider x:Name="PileHeightSlider" Minimum="20" Maximum="140" ValueChanged="OnSettingChanged"/>
 
                     <CheckBox x:Name="CursorPartCheck" Content="Flakes part around mouse cursor" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
-                    <CheckBox x:Name="CursorShovelCheck" Content="Shovel snow piles with mouse cursor" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    <CheckBox x:Name="CursorShovelCheck" Content="Carve / shovel snow piles with mouse cursor" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    <CheckBox x:Name="IciclesCheck" Content="Grow ice crystals (icicles) along top edge when idle" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
+                    <CheckBox x:Name="CabinCheck" Content="Show cozy glowing snowy cabin on taskbar" Checked="OnSettingChanged" Unchecked="OnSettingChanged"/>
 
                     <WrapPanel Margin="0,10,0,0">
-                        <Button Content="Build Snowman" Margin="0,0,8,0" Click="OnBuildSnowmanClicked"/>
-                        <Button Content="Clear Snowmen" Background="#334155" Margin="0,0,8,0" Click="OnClearSnowmenClicked"/>
-                        <Button Content="Clear Snow Piles" Background="#334155" Click="OnClearClicked"/>
+                        <Button Content="Roll Snowball" Margin="0,0,8,6" Click="OnRollSnowballClicked"/>
+                        <Button Content="Build Snowman" Margin="0,0,8,6" Click="OnBuildSnowmanClicked"/>
+                        <Button Content="Stronger Snowman" Margin="0,0,8,6" Click="OnBuildStrongSnowmanClicked"/>
+                        <Button Content="Gingerbread Man" Margin="0,0,8,6" Click="OnGingerbreadClicked"/>
+                        <Button Content="Clear Snowmen" Background="#334155" Margin="0,0,8,6" Click="OnClearSnowmenClicked"/>
+                        <Button Content="Clear Snow (Plow)" Background="#334155" Margin="0,0,0,6" Click="OnClearClicked"/>
                     </WrapPanel>
                 </StackPanel>
             </Border>

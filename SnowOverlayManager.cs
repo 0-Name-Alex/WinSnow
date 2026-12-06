@@ -75,10 +75,13 @@ public sealed class SnowOverlayManager : IDisposable
         }
     }
 
-    public void SpawnSnowman()
+    public void SpawnSnowball() => GetTargetOverlay()?.SpawnSnowball();
+    public void SpawnGingerbreadMan() => GetTargetOverlay()?.SpawnGingerbreadMan();
+    public void SpawnSnowman(double? scale = null) => GetTargetOverlay()?.SpawnSnowman(null, scale);
+
+    private OverlayWindow? GetTargetOverlay()
     {
-        if (_overlays.Count == 0) return;
-        // Spawn on the overlay under the cursor, or the primary overlay
+        if (_overlays.Count == 0) return null;
         Win32Interop.GetCursorPos(out var cursorPhys);
         var screens = _settings.MultiMonitor
             ? Screen.AllScreens
@@ -87,12 +90,9 @@ public sealed class SnowOverlayManager : IDisposable
         for (int i = 0; i < _overlays.Count && i < screens.Length; i++)
         {
             if (screens[i].Bounds.Contains(cursorPhys.X, cursorPhys.Y))
-            {
-                _overlays[i].SpawnSnowman();
-                return;
-            }
+                return _overlays[i];
         }
-        _overlays[0].SpawnSnowman();
+        return _overlays[0];
     }
 
     public void ClearSnowmen()
